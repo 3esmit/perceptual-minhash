@@ -8,5 +8,5 @@ license = "AGPL-3.0-or-later"
 repository = "https://github.com/3esmit/perceptual-minhash"
 
 [dependencies]
-perceptual-core = { git = "https://github.com/3esmit/perceptual-core.git", rev = "995938f8dbbf4dccb1b945a9b8704f1573a644f1", features = ["text"] }
+perceptual-core = { git = "https://github.com/3esmit/perceptual-core.git", rev = "af263ec2d75f7cc13195be66c73bb2b6fdaedf9e", features = ["text"] }
 sha1 = "0.10"
