@@ -4,7 +4,11 @@ Version 0.1.0
 
 Rust MinHash signatures for estimating the similarity of word trigram sets.
 
-[**Benchmark results**](#performance) · **5.42× to 24.63× speedup** over the reference across 4 inputs. Rust used **81.54% to 95.94% less time** per call. All 4 outputs matched.
+| Reference | Median time saved | Speedup range | Rust faster | Exact matches |
+| --- | ---: | ---: | ---: | ---: |
+| datasketch 2.0.0 | **91.67%** | 5.42×–24.63× | 4/4 | 4/4 |
+
+Each case counts equally in the median. [See per-input timings and resource use](#performance).
 
 ## Usage
 
@@ -30,7 +34,7 @@ Text preparation uses Unicode 16.0 for NFKC, case folding and word categories, m
 
 ## Performance
 
-Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
+Times are medians per call. Time saved is the difference between the reference and Rust times divided by the reference time. Speedup is the reference time divided by the Rust time. Values above 1× favor Rust.
 
 ### `hash` vs. datasketch 2.0.0
 
@@ -135,7 +139,7 @@ The 128 affine coefficient pairs are fixed for seed 1. Rust streams the three wo
 
 ### Core dependency
 
-Cargo fetches `perceptual-core` with the `text` feature. MinHash and SimHash share its Unicode tables for normalization, case folding and word boundaries.
+Cargo fetches `perceptual-core` with the `text` feature. MinHash and SimHash share its Unicode tables for normalization, case folding and word boundaries. Cargo selects a compatible version from the `release/0.1` branch. If your application stores signatures, keep its `Cargo.lock` under version control and check existing signatures before updating dependencies.
 
 **Compatibility.** The suite checks all 128 minima and the absence of a result for short inputs. All 105,494 cases match the reference. They include 99,825 sequences from the five columns of the Unicode 16 normalization suite, each embedded in a word context. A separate check covers every Unicode scalar in four contexts for a total of 4,448,256 word preparation checks.
 
