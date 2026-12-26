@@ -1,18 +1,22 @@
-# perceptual-minhash
+# minhash
+
+Version 0.1.0
 
 Rust MinHash signatures for estimating the similarity of word trigram sets.
 
+[**Benchmark results**](#performance) · **5.42× to 24.63× speedup** over the reference across 4 inputs. Rust used **81.54% to 95.94% less time** per call. All 4 outputs matched.
+
 ## Usage
 
-From a Rust application, point Cargo to your checkout of this library. Adjust the path to its location. Cargo fetches the optimized core automatically.
+Add the library to a Rust project with Cargo.
 
 ```sh
-cargo add --path ../perceptual-minhash
+cargo add --git https://github.com/3esmit/rust-minhash.git --branch codex/hash-compatibility-benchmarks minhash
 ```
 
 ```rust
 let text = "A sequence of words repeated across the document. ".repeat(8);
-let signature = perceptual_minhash::hash(&text);
+let signature = minhash::hash(&text);
 assert!(signature.is_some());
 ```
 
@@ -22,46 +26,32 @@ The `Option<Vec<u64>>` holds 128 minima, each a 32-bit value stored as `u64`. Th
 
 The algorithm uses the affine32 permutations from datasketch 2.0.0 with seed 1. Repeating an existing trigram leaves the minima unchanged.
 
-Text preparation uses Unicode 16.0 for NFKC, case folding and word categories, matching Python 3.14. Changing Unicode versions may change word boundaries and previously stored fingerprints.
+Text preparation uses Unicode 16.0 for NFKC, case folding and word categories, matching Python 3.14. Use the same Unicode tables for indexing and lookup to keep word boundaries consistent.
 
-## Implementation notes
+## Performance
 
-The 128 affine coefficient pairs are fixed for seed 1. Rust streams the three word slices and two spaces into the digest and updates 128 running minima in place. The working set for the permutations stays fixed as the number of trigrams grows, while the normalized text still scales with input size.
+Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
 
-The speedup comes from `perceptual-core::text::with_words`. It borrows lowercase ASCII, uses direct ASCII case conversion where needed and skips full Unicode normalization only when the entire input is known to be in NFKC. The trigram and signature calculations are unchanged.
+### `hash` vs. datasketch 2.0.0
 
-### Core dependency
+| Input | Time vs. reference | Speedup | Rust (µs) | Reference (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| ASCII 305 B | **95.94% less** | 24.63× | 14.263 | 351.271 |
+| Latin 6272 B | **92.14% less** | 12.72× | 421.897 | 5,364.546 |
+| Unicode 7920 B | **81.54% less** | 5.42× | 604.714 | 3,276.572 |
+| Long 34788 B | **91.20% less** | 11.37× | 1,906.156 | 21,664.748 |
 
-Cargo fetches [`perceptual-core` 0.1.1 at `af263ec2`](https://github.com/3esmit/perceptual-core/commit/af263ec2d75f7cc13195be66c73bb2b6fdaedf9e) with the `text` feature. MinHash and SimHash share the same revision. The core fixes all three Unicode table versions. This library works in an isolated checkout without a sibling core directory or a Cargo override. Run `cargo tree -i perceptual-core` here to check the resolved source.
+<details>
+<summary>hash — latency, throughput, CPU, memory, allocations and I/O</summary>
 
-**Compatibility.** The v6 and v7 builds matched the references on 105,494 text cases per API, including 99,825 cases built by placing the five columns of the Unicode 16 normalization test file in a word context. Checks covered the complete word sequence, all 128 MinHash values, all 64 SimHash bits and the absence of a result for short inputs. A separate sweep exercised every Unicode scalar in four contexts for word preparation, with 4,448,256 checks per version.
+Each row uses 51 warm Rust calls and 25 reference calls. CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations.
 
-### Lossless index storage
-
-Each affine32 minimum fits in 32 bits. Storing 128 unsigned 32-bit values takes 512 bytes instead of 1,024. Widen each value back to 64 bits when reading the signature. Round-trip checks recovered every tested value. This is an optional storage format. The public API and hashing cost are unchanged.
-
-## Performance and resource use
-
-The v7 run checked all 4 cases below against freshly executed references and the v6 outputs. The v6 column gives the earlier Rust median for the same input. The two runs were independent, so changes between releases also reflect machine load.
-
-Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process ran on one logical CPU. Different cases could run concurrently. Times are per call. Input sizes count UTF-8 bytes before normalization. The cases cover ASCII, Portuguese, mixed scripts and a longer sequence of numbered entries.
-
-The v7 benchmark loaded the pinned 0.1.1 Git revision directly. Both releases used identical Rust source for text processing.
-
-The reference normalizes and splits the full text with Python 3.14, constructs the word trigrams, runs datasketch with 128 affine32 permutations and seed 1, and returns all 128 minima. All four complete signatures matched.
-
-CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations. Rust used one thread.
-
-### `hash` and datasketch 2.0.0
-
-All 4 outputs matched. Rust had a lower median in 4 of 4 cases. Each row uses 51 warm Rust calls and 25 reference calls. A ratio above 1 favors Rust.
-
-| Input | v6 µs | v7 µs | v7 p95 µs | Ref µs | Ref p95 µs | Ref / Rust | Calls/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ASCII 305 B | 8.83 | 14.26 | 16.07 | 351.3 | 1989.8 | 24.628× | 70,111 |
-| Latin 6272 B | 256.2 | 421.9 | 651.8 | 5364.5 | 7200.6 | 12.715× | 2370.2 |
-| Unicode 7920 B | 310.0 | 604.7 | 1738.3 | 3276.6 | 7997.0 | 5.418× | 1653.7 |
-| Long 34788 B | 1384.3 | 1906.2 | 2612.9 | 21,665 | 46,004 | 11.366× | 524.6 |
+| Input | Rust p95 µs | Ref p95 µs | Rust calls/s |
+| --- | ---: | ---: | ---: |
+| ASCII 305 B | 16.07 | 1989.8 | 70,111 |
+| Latin 6272 B | 651.8 | 7200.6 | 2370.2 |
+| Unicode 7920 B | 1738.3 | 7997.0 | 1653.7 |
+| Long 34788 B | 2612.9 | 46,004 | 524.6 |
 
 | Input | CPU µs | Ref CPU µs | Peak RSS MiB | Ref RSS MiB | End PSS MiB | Peak VM MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -69,9 +59,6 @@ All 4 outputs matched. Rust had a lower median in 4 of 4 cases. Each row uses 51
 | Latin 6272 B | 465.2 | 5107.4 | 2.24 | 87.07 | 1.52 | 7.20 |
 | Unicode 7920 B | 579.4 | 3884.9 | 2.30 | 86.73 | 1.58 | 7.20 |
 | Long 34788 B | 2068.6 | 21,355 | 2.24 | 88.60 | 1.52 | 7.40 |
-
-<details>
-<summary>Rust allocations, throughput and operating system counters</summary>
 
 Each heap column is in bytes. The allocation counts separate new allocations and reallocations. Growth sums requests plus positive resize increments. Output is live heap held by the returned value.
 
@@ -128,25 +115,33 @@ Each row uses 21 warm calls. Match compares the complete output against the sele
 <details>
 <summary>Measurement method</summary>
 
-The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. First call reports one cold measurement. A separate CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
+Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process used one logical CPU. Different inputs could run concurrently.
 
-A separate Rust executable records live heap bytes above the pre-call baseline. The input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the cases and reference versions shown.
+Input sizes count UTF-8 bytes before normalization. The cases cover ASCII, Portuguese, mixed scripts and a longer sequence of numbered entries.
 
-</details>
+The reference normalizes and splits the full text with Python 3.14, constructs the word trigrams, runs datasketch with 128 affine32 permutations and seed 1, and returns all 128 minima. All four complete signatures matched.
 
-<details>
-<summary>Earlier optimization study · v5 and v6</summary>
+The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. The CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
 
-The earlier study compared v5 and v6 using 36 batches of 13 calls per implementation and input. These medians are in µs. Wins count batches with a lower median than the preceding Rust implementation.
-
-| Input | Prior Rust µs | Optimized Rust µs | Reference µs | Time saved vs prior | Reference / optimized | Wins vs prior |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ASCII 305 B | 18.65 | 8.991 | 283.5 | 51.8% | 31.54× | 33/36 |
-| Latin 6272 B | 423.6 | 252.0 | 2,541.1 | 40.5% | 10.08× | 36/36 |
-| Unicode 7920 B | 397.7 | 317.6 | 2,096.3 | 20.1% | 6.60× | 31/36 |
-| Long 34788 B | 2,540.6 | 1,292.9 | 12,669.7 | 49.1% | 9.80× | 36/36 |
+A separate Rust executable measures live heap bytes above the pre-call baseline. Input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the inputs and reference profiles shown.
 
 </details>
+
+## Implementation notes
+
+The 128 affine coefficient pairs are fixed for seed 1. Rust streams the three word slices and two spaces into the digest and updates 128 running minima in place. The working set for the permutations stays fixed as the number of trigrams grows, while the normalized text still scales with input size.
+
+`perceptual_core::text::with_words` borrows lowercase ASCII directly and converts uppercase ASCII in a single copy. For other input, it skips full normalization only when the Unicode quick check confirms NFKC for the entire string.
+
+### Core dependency
+
+Cargo fetches `perceptual-core` with the `text` feature. MinHash and SimHash share its Unicode tables for normalization, case folding and word boundaries.
+
+**Compatibility.** The suite checks all 128 minima and the absence of a result for short inputs. All 105,494 cases match the reference. They include 99,825 sequences from the five columns of the Unicode 16 normalization suite, each embedded in a word context. A separate check covers every Unicode scalar in four contexts for a total of 4,448,256 word preparation checks.
+
+### Lossless index storage
+
+Each affine32 minimum fits in 32 bits. Storing 128 unsigned 32-bit values takes 512 bytes instead of 1,024. Widen each value back to 64 bits when reading the signature.
 
 ## Development
 
@@ -158,4 +153,4 @@ Run `cargo test --all-features` with Rust 1.90 or later.
 
 ## Origin and license
 
-Original Rust implementation at revision `cf2593cf24a7f5633393ce2afda87690086749eb`. See [AGPL-3.0-or-later](https://github.com/3esmit/perceptual-minhash/blob/b2071547e0cd776fe497363a871f2d1c8bfa4eaa/LICENSE).
+This Rust implementation is licensed under [AGPL-3.0-or-later](https://github.com/3esmit/rust-minhash/blob/main/LICENSE).
